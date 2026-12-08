@@ -22,9 +22,7 @@ Open http://localhost:3000. Multiplayer rooms use Socket.IO.
 
 Health endpoint: `/health`.
 
-## Notes on this first playable build
+## Pravila v2
 
-- Solo mode uses the same server-backed game engine and creates a private one-player room.
-- Multiplayer supports 2–5 players.
-- The three action slots are selected and submitted individually; the server resolves the round once every active player has submitted three actions.
-- Current implementation is a playable foundation. Several design details from the initial rules are intentionally simplified: special-card effects, exact clock/fence progression and advanced nightmare abilities need a dedicated balancing pass. See the in-game rules for the currently implemented actions.
+Sva pravila i brojke (progresija SAN-a, troškovi sati, tipovi noćnih mora, razmak do BUĐENJA) su konstante na vrhu `server.js` - tu se radi balansiranje.
+Pobjednik ima najviše bankiranih SAN bodova; kad se SAN i BUĐENJE susretnu, nebankirano se gubi. Noćna mora ima javan sljedeći potez. Prekid veze = automatsko povlačenje i bankiranje.
