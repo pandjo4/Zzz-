@@ -1,9 +1,8 @@
 {
-  "name": "dreambound-game",
+  "name": "dreambound",
   "version": "1.0.0",
-  "description": "Dreambound multiplayer board game",
+  "description": "Dream-themed multiplayer push-your-luck board game",
   "main": "server.js",
-  "scripts": {"start": "node server.js"},
-  "dependencies": {"express": "^4.21.2", "socket.io": "^4.8.1"},
-  "engines": {"node": ">=18"}
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "express": "^4.21.2", "socket.io": "^4.8.1" }
 }
