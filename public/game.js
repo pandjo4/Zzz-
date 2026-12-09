@@ -1,69 +1,102 @@
-const socket = io();
-const $ = id => document.getElementById(id);
-let roomCode = null, state = null, myId = null, isHost = false, lastPhase = '', lastRound = 0;
-let chosenMoves = [], chosenDiscard = '';
-const ACTIONS = ['Pomjeranje','Izvlačenje','Sati'];
-function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.add('hidden'),2800);}
-function show(id){['home','lobby','game'].forEach(x=>$(x).classList.toggle('hidden',x!==id));}
-function emitAck(event,data){return new Promise(resolve=>socket.emit(event,data,res=>resolve(res||{ok:false,error:'Greška veze.'})));}
-function myPlayer(){return state?.players.find(p=>p.id===myId);}
-for(let n=1;n<=12;n++){const label=document.createElement('span');label.textContent=n;label.className='clock-number';const a=(n-1)*Math.PI/6;label.style.left=`${50+44*Math.sin(a)}%`;label.style.top=`${50-44*Math.cos(a)}%`;document.getElementById('clockNumbers').appendChild(label);}
-function openGame(){show('game');}
-
-$('soloBtn').onclick=async()=>{const res=await emitAck('createRoom',{name:$('playerName').value||'Igrač',solo:true});if(!res.ok)return toast(res.error);roomCode=res.code;myId=socket.id;isHost=true;};
-$('createBtn').onclick=async()=>{const res=await emitAck('createRoom',{name:$('playerName').value||'Igrač',solo:false});if(!res.ok)return toast(res.error);roomCode=res.code;myId=socket.id;isHost=true;show('lobby');$('lobbyCode').textContent=roomCode;};
-$('joinBtn').onclick=async()=>{const code=$('roomCode').value.trim().toUpperCase();if(!code)return toast('Unesi kod sobe.');const res=await emitAck('joinRoom',{code,name:$('playerName').value||'Igrač'});if(!res.ok)return toast(res.error);roomCode=res.code;myId=socket.id;isHost=false;show('lobby');$('lobbyCode').textContent=roomCode;};
-$('startBtn').onclick=async()=>{const res=await emitAck('startGame',{code:roomCode});if(!res.ok)toast(res.error);};
-$('copyCode').onclick=()=>navigator.clipboard?.writeText(roomCode).then(()=>toast('Kod sobe kopiran.')).catch(()=>toast('Kod sobe: '+roomCode));
-$('leaveLobby').onclick=()=>{roomCode=null;show('home');};
-$('rulesOpen').onclick=$('rulesGame').onclick=()=>$('rulesModal').classList.remove('hidden');
-$('rulesClose').onclick=()=>$('rulesModal').classList.add('hidden');
-$('rulesModal').onclick=e=>{if(e.target===$('rulesModal'))$('rulesModal').classList.add('hidden');};
-$('retireBtn').onclick=async()=>{if(!confirm('Povući se i bankirati sav trenutni SAN? Nakon povlačenja više ne igraš.'))return;const res=await emitAck('retire',{code:roomCode});if(!res.ok)toast(res.error);};
-$('specialBtn').onclick=async()=>{const me=myPlayer();let replaceId;if(me?.specials.length>=2){const answer=prompt(`Imaš dvije specijalne karte. Koju vraćaš u špil?\n1. ${me.specials[0].name}\n2. ${me.specials[1].name}\nUpiši 1 ili 2.`);if(!answer)return;replaceId=me.specials[Number(answer)-1]?.id;if(!replaceId)return toast('Odabir mora biti 1 ili 2.');}const res=await emitAck('buySpecial',{code:roomCode,replaceId});if(!res.ok)toast(res.error);else toast('Dobijena specijalna karta: '+res.card.name);};
-document.querySelectorAll('[data-pay]').forEach(btn=>btn.onclick=async()=>{const res=await emitAck('payMove',{code:roomCode,kind:btn.dataset.pay});if(!res.ok)toast(res.error);});
-
-function readOrder(){return [...document.querySelectorAll('.slot select')].map(s=>s.value);}
-function refreshChoices(){
-  const order=readOrder(), moveSlot=order.indexOf('Pomjeranje')+1, drawSlot=order.indexOf('Izvlačenje')+1, me=myPlayer();
-  const panel=$('cardChoices');let html='';
-  if(moveSlot>1){const n=moveSlot-1;html+=`<div class="choice-block"><b>Odaberi ${n} ${n===1?'kartu Pomjeranja':'karte Pomjeranja'}</b><div class="choice-cards">${(me?.hand||[]).filter(c=>c.type==='move').map(c=>`<label class="mini-card ${chosenMoves.includes(c.id)?'selected':''}"><input type="checkbox" data-move="${c.id}" ${chosenMoves.includes(c.id)?'checked':''}><span class="mini-value">${c.value}</span><small>POMJERANJE</small></label>`).join('')||'<span class="muted small">Nema karata Pomjeranja u ruci.</span>'}</div><small class="muted">Odabrano: ${chosenMoves.length}/${n}</small></div>`;}
-  if(drawSlot===1||drawSlot===3){html+=`<div class="choice-block"><b>Odaberi kartu koju odbacuješ</b><div class="discard-options">${(me?.hand||[]).map(c=>`<label><input type="radio" name="discard" value="${c.id}" ${chosenDiscard===c.id?'checked':''}> ${c.title||'Pomjeranje '+c.value}</label>`).join('')||'<span class="muted small">Ruka je prazna.</span>'}</div></div>`;}
-  if(drawSlot===2||drawSlot===3){html+=`<div class="choice-block"><b>Ako izvlačenje prekorači limit, odbaci (opcionalno)</b><div class="discard-options">${(me?.hand||[]).filter(c=>c.id!==chosenDiscard).map(c=>`<label><input type="radio" name="overflow" value="${c.id}" ${window.chosenOverflow===c.id?'checked':''}> ${c.title||'Pomjeranje '+c.value}</label>`).join('')||'<span class="muted small">Nema dostupnih karata.</span>'}</div></div>`;}
-  panel.innerHTML=html;panel.classList.toggle('hidden',!html);
-  panel.querySelectorAll('[data-move]').forEach(el=>el.onchange=()=>{const id=el.dataset.move;if(el.checked){if(!chosenMoves.includes(id))chosenMoves.push(id);}else chosenMoves=chosenMoves.filter(x=>x!==id);refreshChoices();});
-  panel.querySelectorAll('input[name="discard"]').forEach(el=>el.onchange=()=>{chosenDiscard=el.value;window.chosenOverflow='';refreshChoices();});
-  panel.querySelectorAll('input[name="overflow"]').forEach(el=>el.onchange=()=>{window.chosenOverflow=el.value;refreshChoices();});
-}
-document.querySelectorAll('.slot select').forEach(sel=>sel.onchange=()=>{chosenMoves=[];chosenDiscard='';document.querySelectorAll('.slot select').forEach(s=>{if(s!==sel&&s.value===sel.value)s.value='';});refreshChoices();});
-$('submitPlan').onclick=async()=>{
-  const order=readOrder();if(order.some(x=>!x)||new Set(order).size!==3)return toast('Postavi Pomjeranje, Izvlačenje i Sati po jednom.');
-  const moveSlot=order.indexOf('Pomjeranje')+1, need=moveSlot-1;if(chosenMoves.length!==need)return toast(`Odaberi tačno ${need} kartu(a) Pomjeranja.`);
-  const drawSlot=order.indexOf('Izvlačenje')+1;if((drawSlot===1||drawSlot===3)&&myPlayer()?.hand.length&&!chosenDiscard)return toast('Odaberi kartu koju odbacuješ.');
-  const res=await emitAck('submitPlan',{code:roomCode,order,moves:{Pomjeranje:chosenMoves},discards:{Izvlačenje:chosenDiscard,overflow:window.chosenOverflow||''}});if(!res.ok)return toast(res.error);$('submitPlan').disabled=true;$('waitMessage').textContent='Raspored je zaključan. Čeka se da ostali igrači završe.';
-};
-
-function renderLobby(){const names=state.players.map((p,i)=>`<div class="lobby-player"><span class="avatar" style="--player:${p.color}">${p.name.slice(0,1).toUpperCase()}</span><b>${escapeHtml(p.name)}</b>${p.id===state.host?'<small>DOMAĆIN</small>':''}</div>`).join('');$('lobbyPlayers').innerHTML=names;$('startBtn').classList.toggle('hidden',myId!==state.host);$('lobbyCode').textContent=state.code;show('lobby');}
-function renderGame(){const me=myPlayer();if(!me)return;
-  $('roundNo').textContent=state.round;$('awakeningNo').textContent=state.awakening;$('playerCount').textContent=`${state.activeCount}/${state.players.length}`;$('phaseStatus').textContent=state.phase==='planning'?'PLANIRANJE':state.phase==='resolving'?'IZVRŠAVANJE':'ZAVRŠENO';
-  $('clockCount').textContent=me.clocks;$('runSan').textContent=me.runSan;$('bankedSan').textContent=me.banked;$('handCount').textContent=`${me.handCount} / ${me.specials.some(s=>s.effect==='hand7')?7:5}`;$('deckCount').textContent=me.deckCount;$('discardCount').textContent=me.discardCount;$('myProgress').textContent=`${me.progress} / ${state.awakening}`;$('trackGap').textContent=`${Math.max(0,state.awakening-me.progress)} do buđenja`;
-  const pct=Math.min(100,me.progress/Math.max(1,state.awakening)*100);$('trackFill').style.width=pct+'%';$('myTrackToken').style.left=`${pct}%`;
-  $('handCards').innerHTML=me.hand.map(c=>`<div class="hand-card ${c.special?'special-move':''}"><span class="card-gem">✦</span><strong>${c.value}</strong><small>${escapeHtml(c.title||'POMJERANJE')}</small></div>`).join('')||'<p class="muted small">Ruka je prazna.</p>';
-  $('specialCards').innerHTML=me.specials.map(s=>`<div class="special-card"><b>${escapeHtml(s.name)}</b><small>${escapeHtml(s.text)}</small>${s.effect==='summon'?`<button class="special-use" data-special="${s.id}">Pozovi Noćnu moru</button>`:s.effect==='ignoreNightmare'?`<button class="special-use" data-special="${s.id}">${s.armed?'Zaštita aktivna · isključi':'Aktiviraj zaštitu'}</button>`:''}</div>`).join('')||'<span class="muted small">Nema specijalnih karata</span>';
-  $('specialCards').querySelectorAll('[data-special]').forEach(btn=>btn.onclick=async()=>{const s=me.specials.find(x=>x.id===btn.dataset.special);let choice;if(s?.effect==='summon'){choice=prompt('Plati 10 sati upiši "clocks" ili 2 SAN upiši "san".');if(!choice)return;choice=choice.trim().toLowerCase();}const res=await emitAck('useSpecial',{code:roomCode,id:btn.dataset.special,choice});if(!res.ok)toast(res.error);});
-  $('eventLog').innerHTML=(state.log||[]).slice(-6).reverse().map(line=>`<p>${escapeHtml(line)}</p>`).join('');
-  $('nightmareStatus').textContent=state.nightmare?`Vrsta ${state.nightmare.type} · polje ${state.nightmare.position}`:'Još spava';$('nightmarePanel').classList.toggle('awake',!!state.nightmare);
-  const token=$('myToken');token.style.left=`${50+40*Math.sin((me.position-1)*Math.PI/6)}%`;token.style.top=`${50-40*Math.cos((me.position-1)*Math.PI/6)}%`;token.textContent=me.name.slice(0,1).toUpperCase();
-  document.querySelectorAll('.other-token').forEach(el=>el.remove());state.players.filter(p=>p.id!==myId).forEach(p=>{const t=document.createElement('div');t.className='clock-token player-token other-token';t.textContent=p.name.slice(0,1).toUpperCase();t.style.left=`${50+40*Math.sin((p.position-1)*Math.PI/6)}%`;t.style.top=`${50-40*Math.cos((p.position-1)*Math.PI/6)}%`;t.style.background=p.color;t.style.color='#17152a';t.title=p.name;document.querySelector('.clock-face').appendChild(t);});
-  const nm=$('nightmareToken');nm.classList.toggle('hidden',!state.nightmare);if(state.nightmare){nm.style.left=`${50+40*Math.sin((state.nightmare.position-1)*Math.PI/6)}%`;nm.style.top=`${50-40*Math.cos((state.nightmare.position-1)*Math.PI/6)}%`;}
-  $('playerList').innerHTML=state.players.map(p=>`<div class="player-row ${p.id===myId?'you':''} ${p.retired||p.eliminated?'inactive':''}"><span class="avatar" style="--player:${p.color}">${p.name.slice(0,1).toUpperCase()}</span><div class="player-data"><b>${escapeHtml(p.name)} ${p.id===myId?'<i>TI</i>':''}</b><small>${p.retired?'Povukao se':p.eliminated?'Eliminisan':`Pozicija ${p.position} · ${p.hits}/3 hvatanja`}</small></div><strong>${p.banked} <small>SAN</small></strong></div>`).join('');
-  $('submitPlan').disabled=me.submitted||!active(me)||state.phase!=='planning';$('submitPlan').textContent=me.submitted?'Čeka se ostale igrače':'Potvrdi raspored akcija ↗';$('waitMessage').textContent=me.submitted?'Tvoj raspored je zaključan.':state.phase==='finished'?'Partija je završena.':`Potvrđeno: ${state.plansSubmitted}/${state.activeCount}`;
-  $('retireBtn').disabled=!active(me)||state.phase!=='planning';$('specialBtn').disabled=!active(me)||me.clocks<24;document.querySelectorAll('[data-pay]').forEach(btn=>btn.disabled=!active(me)||state.phase!=='planning');
-  document.querySelectorAll('.slot select').forEach(s=>s.disabled=me.submitted||state.phase!=='planning');refreshChoices();
-  if(state.phase==='finished'){const winner=state.players.find(p=>p.id===state.winner);toast(winner?`Pobjednik: ${winner.name}`:'Partija je završena.');$('phaseStatus').textContent='KRAJ IGRE';}
-}
-function active(p){return !p.retired&&!p.eliminated;}
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-socket.on('state',s=>{if(lastRound&&s.round!==lastRound){chosenMoves=[];chosenDiscard='';window.chosenOverflow='';document.querySelectorAll('.slot select').forEach(el=>el.value='');}lastRound=s.round;state=s;if(!myId)myId=socket.id;if(state.phase==='lobby'){renderLobby();return;}if(state.phase==='planning'||state.phase==='resolving'||state.phase==='finished'){openGame();renderGame();}});
-socket.on('connect',()=>{if(!myId)myId=socket.id;});
-$('mobileInventory').onclick=()=>$('handCards').scrollIntoView({behavior:'smooth',block:'center'});$('mobilePlayers').onclick=()=>$('playerList').scrollIntoView({behavior:'smooth',block:'center'});
+const socket=io(),$=i=>document.getElementById(i);
+const ACT=['Pomjeranje','Izvlačenje','Sati'],ICON={Pomjeranje:'👣','Izvlačenje':'🃏',Sati:'⌛'},LADDER=[1,2,4,7,11,16,22,30];
+let S=null,code=null,myId=null,plan=[null,null,null],mv=[],disc='',over='',lastRound=0,seen=new Set(),ended=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const act=p=>!p.retired&&!p.eliminated,me=()=>S&&S.players.find(p=>p.id===myId);
+const has=(p,e)=>p.specials.some(s=>s.effect===e);
+function toast(m,t=''){const e=document.createElement('div');e.className='toast '+t;e.textContent=m;$('toasts').appendChild(e);setTimeout(()=>e.remove(),3200);}
+const ask=(ev,d)=>new Promise(r=>socket.emit(ev,d,x=>r(x||{ok:false,error:'Greška veze.'})));
+function show(id){['home','lobby','game'].forEach(x=>$(x).classList.toggle('hidden',x!==id));scrollTo(0,0);}
+function dlg(title,html,btns){return new Promise(res=>{$('dlgT').textContent=title;$('dlgB').innerHTML=html;$('dlgF').innerHTML='';btns.forEach(b=>{const e=document.createElement('button');e.className='btn '+(b.cls||'');e.textContent=b.label;e.onclick=()=>{$('dlg').classList.add('hidden');res(b.val);};$('dlgF').appendChild(e);});$('dlg').classList.remove('hidden');});}
+/* home & lobby */
+$('name').value=localStorage.getItem('db_name')||'';
+const q=new URLSearchParams(location.search).get('room');if(q)$('roomIn').value=q.toUpperCase();
+const nm=()=>{const n=($('name').value||'Igrač').trim();localStorage.setItem('db_name',n);return n;};
+async function enter(ev,d,solo){const r=await ask(ev,d);if(!r.ok)return toast(r.error,'bad');code=r.code;myId=socket.id;if(!solo)show('lobby');}
+$('solo').onclick=()=>enter('createRoom',{name:nm(),solo:true},true);
+$('create').onclick=()=>enter('createRoom',{name:nm(),solo:false});
+$('join').onclick=()=>{const c=$('roomIn').value.trim().toUpperCase();if(!c)return toast('Unesi kod sobe.','bad');enter('joinRoom',{code:c,name:nm()});};
+$('roomIn').onkeydown=e=>{if(e.key==='Enter')$('join').click();};
+$('start').onclick=async()=>{const r=await ask('startGame',{code});if(!r.ok)toast(r.error,'bad');};
+$('copyCode').onclick=()=>navigator.clipboard?.writeText(code).then(()=>toast('Kod kopiran.','good'));
+$('copyLink').onclick=()=>navigator.clipboard?.writeText(location.origin+'/?room='+code).then(()=>toast('Link kopiran.','good'));
+$('leave').onclick=()=>location.href='/';
+document.querySelectorAll('[data-rules]').forEach(b=>b.onclick=()=>$('rules').classList.remove('hidden'));
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$('rules').classList.add('hidden'));
+$('rules').onclick=e=>{if(e.target.id==='rules')$('rules').classList.add('hidden');};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.dataset.pane===b.dataset.tab));scrollTo({top:0,behavior:'smooth'});});
+/* board */
+const C=160,R=112,pt=(n,r=R)=>{const a=(n-1)*Math.PI/6;return[C+r*Math.sin(a),C-r*Math.cos(a)];};
+(function(){let h=`<circle class="ring" cx="${C}" cy="${C}" r="${R}"/>`;const fa=-Math.PI/12,f=r=>[C+r*Math.sin(fa),C-r*Math.cos(fa)];const[a,b]=[f(R-24),f(R+24)],l=f(R+36);
+h+=`<line class="gate" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/><text class="gl" x="${l[0]}" y="${l[1]}">OGRADA</text>`;
+for(let n=1;n<=12;n++){const[x,y]=pt(n);h+=`<circle id="nd${n}" class="node" cx="${x}" cy="${y}" r="15"/><text class="nt" x="${x}" y="${y}">${n}</text>`;}
+h+=`<text class="ctr" id="cMain" x="${C}" y="${C-6}" font-size="30">✦</text><text class="ctr" id="cSub" x="${C}" y="${C+22}" font-size="9" style="fill:#9d9bc8;font-family:Manrope;font-weight:700;letter-spacing:.1em"></text><g id="toks"></g>`;$('board').innerHTML=h;})();
+function tok(id,cls,txt,fill,x,y){let g=document.getElementById('tk_'+id);if(!g){g=document.createElementNS('http://www.w3.org/2000/svg','g');g.id='tk_'+id;g.setAttribute('class','tok '+cls);g.innerHTML=`<circle r="${cls.includes('nm')?15:11}"/><text>${txt}</text>`;$('toks').appendChild(g);}
+g.querySelector('circle').style.fill=fill;g.style.transform=`translate(${x}px,${y}px)`;g.classList.toggle('out',false);return g;}
+/* render */
+function render(){const m=me();if(!m)return;const fin=S.phase==='finished';
+$('round').textContent=S.round;$('phase').textContent=fin?'KRAJ':S.phase==='resolving'?'IZVRŠAVANJE':'PLANIRANJE';$('phase').className='pill '+(fin?'end':'live');
+const cmax=has(m,'clock48')?48:24,hmax=has(m,'hand7')?7:5;
+$('sClocks').textContent=m.clocks;$('sClocksBar').style.width=Math.min(100,m.clocks/cmax*100)+'%';$('sRun').textContent=m.runSan;$('sBank').textContent=m.banked;$('sHearts').textContent='♥'.repeat(3-m.hits)+'♡'.repeat(m.hits);
+/* board */
+const cnt={};S.players.forEach(p=>{const i=cnt[p.position]=(cnt[p.position]||0);cnt[p.position]++;p._i=i;});
+for(let n=1;n<=12;n++){const e=$('nd'+n);e.setAttribute('class','node'+(has(m,'dreamPlaces')?([3,9].includes(n)?' pw':[2,4,8,10].includes(n)?' pw2':''):'')+(S.nightmare&&S.nightmare.position===n?' dng':''));}
+S.players.forEach(p=>{const k=cnt[p.position],[x,y]=pt(p.position),a=(p.position-1)*Math.PI/6,off=(p._i-(k-1)/2)*15;const g=tok(p.id,p.id===myId?'me':'',esc(p.name[0].toUpperCase()),p.color,x+off*Math.cos(a),y+off*Math.sin(a));g.classList.toggle('out',!act(p));});
+const ng=document.getElementById('tk_nm');if(S.nightmare){const[x,y]=pt(S.nightmare.position,R+30);tok('nm','nm','☾','#2a0f2e',x,y);}else if(ng)ng.remove();
+const nxt=LADDER[Math.min(m.crossings,7)];$('cMain').textContent='✦';$('cSub').textContent=`SLJEDEĆI PRELAZAK +${nxt}`;
+/* track */
+const aw=S.awakening;$('tf').style.width=Math.min(100,m.progress/aw*100)+'%';$('track').querySelectorAll('.mk').forEach(e=>e.remove());
+S.players.forEach(p=>{const e=document.createElement('i');e.className='mk';e.style.cssText=`--p:${p.color};left:${Math.min(100,p.progress/aw*100)}%`;e.textContent=p.name[0].toUpperCase();$('track').appendChild(e);});
+$('trackTxt').textContent=`SAN ${m.progress} / BUĐENJE ${aw}`;
+/* hand */
+const hand=m.hand;mv=mv.filter(i=>hand.some(c=>c.id===hand.find(x=>x.id===i)?.id));if(!hand.some(c=>c.id===disc))disc='';if(!hand.some(c=>c.id===over))over='';
+$('hand').innerHTML=hand.map(c=>`<div class="cd ${c.special?'sp':''}"><i>✦</i><strong>${c.value}</strong><small>${c.special?'POSEBNA':'KORAK'}</small></div>`).join('')||'<span class="muted small">Ruka je prazna.</span>';
+$('handN').textContent=`${m.handCount}/${hmax}`;$('tabBadge').textContent=hand.length;$('deckN').textContent=m.deckCount;$('discN').textContent=m.discardCount;
+/* shop */
+const tc=has(m,'cheapTrack')?20:24,ok=act(m)&&S.phase==='planning'&&!m.submitted;
+const shop=[['one','👣 +1 polje',4],['three','👣👣👣 +3 polja',8],['track','✦ Pomjeri SAN',tc],['awakening','☀ Uspori buđenje',tc]];
+$('shop').innerHTML=shop.map(([k,l,c])=>`<button class="btn" data-pay="${k}" ${ok&&m.clocks>=c?'':'disabled'}>${l}<small>${c} sati</small></button>`).join('')+`<button class="btn gold" id="buySp" style="grid-column:1/-1" ${act(m)&&m.clocks>=24?'':'disabled'}>✧ Kupi specijalnu kartu<small>24 sata</small></button>`;
+document.querySelectorAll('[data-pay]').forEach(b=>b.onclick=async()=>{const r=await ask('payMove',{code,kind:b.dataset.pay});if(!r.ok)toast(r.error,'bad');});
+$('buySp').onclick=buySpecial;
+$('specials').innerHTML=m.specials.map(s=>`<div class="sp-card"><b>${esc(s.name)}</b><small>${esc(s.text)}</small>${s.effect==='summon'?`<button class="btn" data-sp="${s.id}">Pozovi Noćnu moru</button>`:s.effect==='ignoreNightmare'?`<button class="btn" data-sp="${s.id}">${s.armed?'Zaštita aktivna · isključi':'Aktiviraj zaštitu'}</button>`:''}</div>`).join('')||'<span class="muted small">Nema specijalnih karata.</span>';
+document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>useSpecial(m.specials.find(s=>s.id===b.dataset.sp)));
+$('retire').disabled=!ok;
+/* players */
+$('plist').innerHTML=S.players.map(p=>`<div class="pr ${p.id===myId?'you':''} ${act(p)?'':'off'}"><span class="av" style="--p:${p.color}">${esc(p.name[0].toUpperCase())}</span><div class="info"><b>${esc(p.name)}${p.id===myId?' (ti)':''}</b><small>${p.retired?'Povukao se':p.eliminated?'Eliminisan':`Polje ${p.position} · SAN ${p.progress} ${p.submitted&&S.phase==='planning'?'· ✔ spreman':''}`}</small><div class="hearts">${'♥'.repeat(3-p.hits)+'♡'.repeat(p.hits)}</div></div><div class="sc">${p.banked}<small> ◈</small></div></div>`).join('');
+$('nm').classList.toggle('awake',!!S.nightmare);$('nmTxt').textContent=S.nightmare?`Vrsta ${S.nightmare.type} · polje ${S.nightmare.position}`:'Još spava';
+$('log').innerHTML=[...S.log].reverse().slice(0,10).map(l=>`<p>${esc(l)}</p>`).join('');
+S.log.forEach(l=>{const k=S.round+l;if(seen.has(k))return;seen.add(k);if(/uhvatila|eliminis|pobijedio|probudio/.test(l)){toast(l,/uhvatila|eliminis/.test(l)?'bad':'');if(/uhvatila/.test(l)&&l.includes(m.name)){document.body.classList.add('shake');setTimeout(()=>document.body.classList.remove('shake'),500);navigator.vibrate?.(200);}}});
+renderPlan(m,hmax);
+if(fin&&!ended){ended=true;const r=[...S.players].sort((a,b)=>(b.id===S.winner)-(a.id===S.winner)||(b.banked+b.runSan)-(a.banked+a.runSan)),w=S.players.find(p=>p.id===S.winner);
+$('endT').textContent=w?`Pobjednik: ${w.name}`:'Partija je završena';$('endL').innerHTML=r.map((p,i)=>`<div class="pr"><span class="av" style="--p:${p.color}">${i+1}</span><div class="info"><b>${esc(p.name)}</b><small>SAN ${p.progress} · ${p.hits}/3 hvatanja</small></div><div class="sc">${p.banked}</div></div>`).join('');$('end').classList.remove('hidden');}}
+/* planner */
+const power=s=>s===1?'0 karata · +1 sat':s===2?'1 karta · +3 sata':'2 karte · +7 sati';
+const eff=(a,s)=>a==='Pomjeranje'?`${s-1} ${s===2?'karta':s===1?'karata':'karte'}`:a==='Sati'?`+${[0,1,3,7][s]} sati`:['','vuci 1, baci 1','vuci 1','vuci 2, baci 1'][s];
+const resetPick=()=>{mv=[];disc='';over='';};
+function renderPlan(m,hmax){const lock=m.submitted||S.phase!=='planning'||!act(m);
+$('slots').innerHTML=plan.map((a,i)=>`<button class="slot ${a?'fill':''}" data-i="${i}" ${lock?'disabled':''}><b>${i+1}</b>${a?`<div class="ic">${ICON[a]}</div><span>${a}</span><small>${eff(a,i+1)}</small>`:`<span class="muted">Prazno</span><small>${power(i+1)}</small>`}</button>`).join('');
+$('chips').innerHTML=lock?'':ACT.filter(a=>!plan.includes(a)).map(a=>`<button class="chip" data-a="${a}">${ICON[a]} ${a}</button>`).join('');
+document.querySelectorAll('.slot').forEach(b=>b.onclick=()=>{plan[+b.dataset.i]=null;resetPick();render();});
+document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{const i=plan.indexOf(null);if(i<0)return;plan[i]=b.dataset.a;resetPick();render();});
+const mi=plan.indexOf('Pomjeranje')+1,di=plan.indexOf('Izvlačenje')+1,need=mi>1?mi-1:0,nd=(di===1||di===3)&&m.hand.length>0,dn=di===3?2:di?1:0,ov=di&&m.hand.length+dn-(nd?1:0)-(mi&&mi<di?need:0)>hmax;
+const pick=(title,cls,cards,sel,key)=>`<div class="pick"><b>${title}</b><div class="cards">${cards.map(c=>`<button class="cd ${c.special?'sp':''} ${sel.includes(c.id)?'sel':''}" data-k="${key}" data-id="${c.id}"><i>✦</i><strong>${c.value}</strong><small>${c.special?'POSEBNA':'KORAK'}</small></button>`).join('')}</div></div>`;
+let h='';if(!lock){if(need)h+=pick(`Odaberi ${need} ${need===1?'kartu':'karte'} za pomjeranje (${mv.length}/${need})`,'',m.hand.filter(c=>c.id!==disc&&c.id!==over),mv,'mv');
+if(nd)h+=pick('Odaberi kartu koju bacaš','',m.hand.filter(c=>!mv.includes(c.id)&&c.id!==over),[disc],'disc');
+if(ov)h+=pick('Ruka će biti puna — koju bacaš? (neobavezno)','',m.hand.filter(c=>!mv.includes(c.id)&&c.id!==disc),[over],'over');}
+$('picks').innerHTML=h;
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const id=b.dataset.id,k=b.dataset.k;if(k==='mv'){mv.includes(id)?mv=mv.filter(x=>x!==id):mv.length<need&&mv.push(id);}else if(k==='disc'){disc=disc===id?'':id;}else over=over===id?'':id;renderPlan(m,hmax);});
+const full=plan.every(Boolean),ready=full&&mv.length===need&&(!nd||disc);
+$('submit').disabled=lock||!ready;$('submit').textContent=m.submitted?'Čekamo ostale…':full?'Potvrdi raspored ↗':'Rasporedi sve tri akcije';
+$('wait').textContent=m.submitted?`Potvrđeno ${S.plansSubmitted}/${S.activeCount}`:S.phase==='finished'?'Partija je završena.':act(m)?`Potvrđeno ${S.plansSubmitted}/${S.activeCount}`:'Ne igraš više ovu partiju.';}
+$('submit').onclick=async()=>{const r=await ask('submitPlan',{code,order:plan,moves:{Pomjeranje:mv},discards:{Izvlačenje:disc,overflow:over}});if(!r.ok)return toast(r.error,'bad');navigator.vibrate?.(30);render();};
+$('retire').onclick=async()=>{const m=me();if(!await dlg('Završiti za večeras?',`<p>Bankiraš ${m.runSan} SAN i više ne igraš ovu partiju.</p>`,[{label:'Odustani',val:false},{label:'Bankiraj i povuci se',val:true,cls:'primary'}]))return;const r=await ask('retire',{code});if(!r.ok)toast(r.error,'bad');};
+async function buySpecial(){const m=me();let replaceId;if(m.specials.length>=2){replaceId=await dlg('Koju kartu vraćaš u špil?','<p class="muted">Možeš imati najviše 2 specijalne karte.</p>',[...m.specials.map(s=>({label:s.name,val:s.id})),{label:'Odustani',val:null}]);if(!replaceId)return;}
+const r=await ask('buySpecial',{code,replaceId});r.ok?toast('Nova karta: '+r.card.name,'good'):toast(r.error,'bad');}
+async function useSpecial(s){let choice;if(s.effect==='summon'){choice=await dlg('Pozovi Noćnu moru','<p class="muted">Čime plaćaš?</p>',[{label:'10 sati',val:'clocks'},{label:'2 nebankirana SAN',val:'san'},{label:'Odustani',val:null}]);if(!choice)return;}
+const r=await ask('useSpecial',{code,id:s.id,choice});if(!r.ok)toast(r.error,'bad');}
+/* sockets */
+socket.on('state',s=>{if(s.round!==lastRound){plan=[null,null,null];resetPick();}lastRound=s.round;S=s;if(!myId)myId=socket.id;
+if(s.phase==='lobby'){const m=me();$('lobbyCode').textContent=s.code;code=s.code;$('lobbyPlayers').innerHTML=s.players.map(p=>`<div class="lp" style="margin-top:8px"><span class="av" style="--p:${p.color}">${esc(p.name[0].toUpperCase())}</span><b>${esc(p.name)}</b>${p.id===s.host?'<small class="muted" style="margin-left:auto">DOMAĆIN</small>':''}</div>`).join('');$('start').classList.toggle('hidden',myId!==s.host);$('lobbyHint').textContent=myId===s.host?'Podijeli kod ili link s prijateljima (2–5 igrača).':'Čekamo da domaćin pokrene partiju…';show('lobby');}
+else{if($('game').classList.contains('hidden'))show('game');render();}});
+socket.on('connect',()=>{myId=socket.id;});
+socket.on('disconnect',()=>toast('Veza prekinuta. Osvježi stranicu.','bad'));

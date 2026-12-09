@@ -1,58 +1,89 @@
 <!doctype html>
 <html lang="bs">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-  <meta name="theme-color" content="#090b19"><title>DREAMBOUND</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070916"><title>DREAMBOUND</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="sky"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <main id="app">
-    <section id="home" class="screen home-screen">
-      <div class="brand-mark">✦</div><p class="eyebrow">A DREAMS & NIGHTMARES GAME</p><h1>DREAM<span>BOUND</span></h1>
-      <p class="home-copy">Sanjaj što duže. Sakupi SAN. Ne dozvoli da te Noćna mora probudi.</p>
-      <div class="home-panel">
-        <label for="playerName">IME IGRAČA</label><input id="playerName" maxlength="18" placeholder="Unesi ime" value="Igrač">
-        <button id="soloBtn" class="primary">Započni solo partiju <b>↗</b></button>
-        <div class="split"><span></span>ILI<span></span></div>
-        <div class="join-row"><input id="roomCode" maxlength="6" placeholder="KOD SOBE"><button id="joinBtn" class="secondary">Pridruži se</button></div>
-        <button id="createBtn" class="ghost">＋ Kreiraj multiplayer sobu</button>
+<div class="stars"></div>
+<main id="app">
+<section id="home" class="screen"><div class="home">
+  <div class="logo">✦</div><p class="eyebrow">IGRA SNOVA I NOĆNIH MORA</p>
+  <h1>DREAM<span>BOUND</span></h1>
+  <p class="muted">Sanjaj što duže. Sakupi SAN. Ne dozvoli da te Noćna mora probudi.</p>
+  <div class="card">
+    <label for="name">IME IGRAČA</label><input id="name" maxlength="18" placeholder="Tvoje ime" autocomplete="nickname">
+    <button id="solo" class="btn primary">Solo partija ↗</button>
+    <div class="or">ILI</div>
+    <div class="row"><input id="roomIn" maxlength="6" placeholder="KOD" autocapitalize="characters"><button id="join" class="btn">Pridruži se</button></div>
+    <button id="create" class="btn">＋ Nova multiplayer soba</button>
+  </div>
+  <button class="link" data-rules>Kako se igra? →</button>
+</div></section>
+
+<section id="lobby" class="screen hidden"><div class="lobby card">
+  <p class="eyebrow">ČEKAONICA</p><h2>Okupljanje sanjara</h2>
+  <div class="code" id="lobbyCode">······</div>
+  <div class="row"><button class="btn" id="copyCode" style="flex:1">Kopiraj kod</button><button class="btn" id="copyLink" style="flex:1">Kopiraj link</button></div>
+  <div id="lobbyPlayers"></div>
+  <p class="muted small" id="lobbyHint">Podijeli kod ili link s prijateljima (2–5 igrača).</p>
+  <button id="start" class="btn primary wide">Pokreni partiju ↗</button>
+  <button class="link" id="leave">← Početna</button>
+</div></section>
+
+<section id="game" class="screen hidden" style="padding:0">
+  <header class="gh"><span class="brand">✦ DREAMBOUND</span><span class="pill">KRUG <b id="round">1</b></span><span class="pill" id="phase">PLANIRANJE</span><button class="link" data-rules>Pravila</button></header>
+  <div class="hud">
+    <div class="stat"><span>⌛ SATI</span><b id="sClocks">0</b><div class="bar"><i id="sClocksBar"></i></div></div>
+    <div class="stat run"><span>✦ NEBANKIRANO</span><b id="sRun">0</b></div>
+    <div class="stat bank"><span>◈ BANKIRANO</span><b id="sBank">0</b></div>
+    <div class="stat"><span>☾ ŽIVOTI</span><b class="hearts" id="sHearts">♥♥♥</b></div>
+  </div>
+  <div class="layout">
+    <div class="pane on" data-pane="play">
+      <div class="card">
+        <svg id="board" class="board" viewBox="0 0 320 320"></svg>
+        <div class="track" id="track"><div class="tf" id="tf"></div><span class="end">☀</span></div>
+        <p class="muted small" style="text-align:center" id="trackTxt"></p>
       </div>
-      <button id="rulesOpen" class="rules-link">Kako se igra? <span>→</span></button>
-      <p class="tiny">2–5 IGRAČA · STRATEGIJA · RIZIK · PREŽIVLJAVANJE</p>
-    </section>
-
-    <section id="lobby" class="screen hidden">
-      <header class="topbar"><div class="mini-brand">✦ DREAMBOUND</div><button class="text-btn" id="leaveLobby">← Početna</button></header>
-      <div class="lobby-card"><p class="eyebrow">ČEKAONICA</p><h2>Okupljanje sanjara</h2><div class="room-code-wrap"><span>KOD SOBE</span><strong id="lobbyCode">------</strong><button id="copyCode">Kopiraj</button></div><div id="lobbyPlayers" class="lobby-players"></div><p class="muted small">Podijeli kod sobe s prijateljima. Domaćin pokreće partiju.</p><button id="startBtn" class="primary wide">Pokreni partiju <b>↗</b></button></div>
-    </section>
-
-    <section id="game" class="screen game-screen hidden">
-      <header class="game-header"><div class="mini-brand">✦ DREAMBOUND</div><div class="round-pill">KRUG <b id="roundNo">1</b></div><button class="text-btn" id="rulesGame">Pravila</button></header>
-      <div class="game-layout">
-        <aside class="side-panel"><div class="panel-heading">SANJARI <span id="playerCount">0/5</span></div><div id="playerList" class="player-list"></div><div class="nightmare-panel" id="nightmarePanel"><div class="nightmare-icon">☾</div><div><b>Noćna mora</b><small id="nightmareStatus">Još spava</small></div></div><div class="side-actions"><button class="small-action pay-button" data-pay="one">Pomjeri se 1 polje <small>4 sata</small></button><button class="small-action pay-button" data-pay="three">Pomjeri se 3 polja <small>8 sati</small></button><button class="small-action pay-button" data-pay="track">Pomjeri SAN <small>24 sata</small></button><button class="small-action pay-button" data-pay="awakening">Uspori buđenje <small>24 sata</small></button><button id="specialBtn" class="small-action">✧ Kupi specijalnu kartu <small>24 sata</small></button><button id="retireBtn" class="danger-action">Završi za večeras</button></div></aside>
-        <section class="center-stage">
-          <div class="board-head"><div><p class="eyebrow">PUTOVANJE KROZ SAN</p><h2>Sat bez jutra</h2></div><div class="awakening"><span>BUĐENJE</span><strong id="awakeningNo">40</strong></div></div>
-          <div class="board-wrap"><div class="clock-board" id="clockBoard"><div class="clock-face"><div class="clock-numbers" id="clockNumbers"></div><div class="clock-center"><span>✦</span><small>NOĆ</small></div><div class="fence"></div><div class="clock-token nightmare-token hidden" id="nightmareToken">☾</div><div class="clock-token player-token" id="myToken">●</div></div></div><div class="track-wrap"><div class="track-labels"><span>SAN</span><span>BUĐENJE</span></div><div class="progress-track"><div id="trackFill" class="track-fill"></div><div id="myTrackToken" class="track-token">✦</div></div><div class="track-numbers"><span id="myProgress">0 / 40</span><span id="trackGap">40 polja</span></div></div></div>
-          <div class="action-area"><div class="action-title"><div><p class="eyebrow">TVOJ POTEZ</p><h3>Rasporedi akcije</h3></div><span id="phaseStatus" class="status-pill">PLANIRANJE</span></div><p class="muted small">Svaku stalnu akciju postavi tačno jednom. Efekti se izvršavaju redom 1 → 2 → 3.</p>
-            <div class="slots" id="slots">
-              <div class="slot" data-slot="1"><span class="slot-no">01</span><select aria-label="Akcija na polju 1"><option value="">Odaberi akciju</option><option>Pomjeranje</option><option>Izvlačenje</option><option>Sati</option></select><small id="slotHint1">Pomjeranje: 0 karata · Izvlačenje: 1 vuci / 1 baci · Sati: +1</small></div>
-              <div class="slot" data-slot="2"><span class="slot-no">02</span><select aria-label="Akcija na polju 2"><option value="">Odaberi akciju</option><option>Pomjeranje</option><option>Izvlačenje</option><option>Sati</option></select><small id="slotHint2">Pomjeranje: 1 karta · Izvlačenje: 1 vuci · Sati: +3</small></div>
-              <div class="slot" data-slot="3"><span class="slot-no">03</span><select aria-label="Akcija na polju 3"><option value="">Odaberi akciju</option><option>Pomjeranje</option><option>Izvlačenje</option><option>Sati</option></select><small id="slotHint3">Pomjeranje: 2 karte · Izvlačenje: 2 vuci / 1 baci · Sati: +7</small></div>
-            </div>
-            <div id="cardChoices" class="choice-panel hidden"></div>
-            <button id="submitPlan" class="primary wide">Potvrdi raspored akcija <b>↗</b></button><p id="waitMessage" class="muted small center-text"></p><div class="event-feed"><p class="eyebrow">DNEVNIK NOĆI</p><div id="eventLog"></div></div>
-          </div>
-        </section>
-        <aside class="inventory-panel"><div class="inventory-top"><div><p class="eyebrow">TVOJ INVENTAR</p><h3>Ruka karata</h3></div><span id="handCount" class="count-pill">0 / 5</span></div><div id="handCards" class="hand-cards"></div><div class="inventory-stats"><div><span>⌛ SATI</span><b id="clockCount">0</b></div><div><span>✦ NEBANKIRANI SAN</span><b id="runSan">0</b></div><div><span>◈ BANKIRANO</span><b id="bankedSan">0</b></div></div><div class="specials-area"><p class="eyebrow">SPECijalne KARTE</p><div id="specialCards" class="special-cards"><span class="muted small">Nema specijalnih karata</span></div></div><div class="deck-info"><div><span>ŠPIL</span><b id="deckCount">0</b></div><div><span>ODBAČENE</span><b id="discardCount">0</b></div></div></aside>
+      <div class="card">
+        <div class="row" style="align-items:center;justify-content:space-between"><div><p class="eyebrow">TVOJ POTEZ</p><h3>Rasporedi akcije</h3></div></div>
+        <p class="muted small">Dodirni akciju da je staviš na prvo slobodno polje. Izvršavaju se redom 1 → 2 → 3.</p>
+        <div class="slots" id="slots"></div>
+        <div class="chips" id="chips"></div>
+        <div id="picks"></div>
+        <button id="submit" class="btn primary wide" style="margin-top:14px">Potvrdi raspored ↗</button>
+        <p class="muted small" id="wait" style="text-align:center;margin-top:8px"></p>
       </div>
-      <div class="mobile-bottom"><button id="mobileInventory">Inventar</button><button id="mobilePlayers">Igrači</button></div>
-    </section>
+    </div>
+    <div class="pane" data-pane="cards">
+      <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><div><p class="eyebrow">TVOJA RUKA</p><h3>Karte</h3></div><span class="pill" id="handN">0/5</span></div><div class="cards hand" id="hand"></div>
+        <div class="deck"><div><span>ŠPIL</span><b id="deckN">0</b></div><div><span>ODBAČENE</span><b id="discN">0</b></div></div></div>
+      <div class="card"><p class="eyebrow">TRGOVINA SATIMA</p><div class="shop" id="shop"></div></div>
+      <div class="card"><p class="eyebrow">SPECIJALNE KARTE</p><div id="specials"></div></div>
+      <button class="btn danger wide" id="retire">Završi za večeras (bankiraj SAN)</button>
+    </div>
+    <div class="pane" data-pane="players">
+      <div class="card"><p class="eyebrow">SANJARI</p><div id="plist"></div></div>
+      <div class="card nm-panel" id="nm"><div class="moon">☾</div><div><b>Noćna mora</b><div class="muted small" id="nmTxt">Još spava</div></div></div>
+      <div class="card log"><p class="eyebrow" style="margin-bottom:6px">DNEVNIK NOĆI</p><div id="log"></div></div>
+    </div>
+  </div>
+  <nav class="tabs"><button data-tab="play" class="on"><em>🌙</em>Igra</button><button data-tab="cards"><em>🃏</em>Karte<span class="badge" id="tabBadge">0</span></button><button data-tab="players"><em>👥</em>Igrači</button></nav>
+</section>
 
-    <div id="rulesModal" class="modal hidden"><div class="modal-card"><button class="modal-close" id="rulesClose">×</button><p class="eyebrow">PRAVILA IGRE</p><h2>Kako se igra DREAMBOUND</h2><div class="rules-content"><h3>Dva odvojena sistema karata</h3><p><b>Stalne akcione karte:</b> Pomjeranje, Izvlačenje i Sati. Imaš ih sve tri tokom cijele partije i svakog kruga ih raspoređuješ na polja 1, 2 i 3.</p><p><b>Lični špil:</b> 50 karata Pomjeranja i 25 karata Noćne more. Na početku dobijaš 5 karata. Karte Pomjeranja čuvaš u ruci; Noćna mora se odmah odbacuje i aktivira prijetnju.</p><h3>Efekti akcija</h3><ul><li><b>Pomjeranje:</b> polje 1 = 0 karata, polje 2 = 1 karta, polje 3 = 2 karte.</li><li><b>Izvlačenje:</b> polje 1 = izvuci 1 i odbaci 1; polje 2 = izvuci 1; polje 3 = izvuci 2 i odbaci 1.</li><li><b>Sati:</b> polje 1 = +1, polje 2 = +3, polje 3 = +7.</li></ul><h3>SAN i BUĐENJE</h3><p>Kretanjem po satu prelaziš ogradu između 12 i 1. Svaki prelazak povećava tvoj SAN napredak i nagradu u trenutnom pokušaju. SAN bodovi nisu tvoji dok se ne povučeš. Tada se nebankirani SAN dodaje bankiranom rezultatu.</p><h3>Noćna mora</h3><p>Kreće se nakon što svi aktivni igrači završe akcije. Ako stane na tvoje polje ili prođe preko njega, gubiš nebankirani SAN. Treće hvatanje te trajno eliminiše. Dok je aktivna, nova karta Noćne more daje 1 sat i odbacuje se.</p><h3>Satovi i specijalne karte</h3><p>4 sata = pomjeri se 1; 8 sati = pomjeri se 3; 24 sata = pomjeri SAN ili BUĐENJE marker 1 polje, ili kupi specijalnu kartu. Osnovni maksimum je 24 sata, a ruka ima 5 karata. Možeš imati najviše 2 specijalne karte.</p><p class="muted">Napomena: četvrta vrsta Noćne more i pojedini detalji specijalnih karata su označeni kao privremena pravila dok se ne definišu do kraja.</p></div></div></div>
-    <div id="toast" class="toast hidden"></div>
-  </main>
-  <script src="/socket.io/socket.io.js"></script><script src="/game.js"></script>
+<div id="rules" class="modal hidden"><div class="card mc"><button class="x" data-close>×</button><p class="eyebrow">PRAVILA</p><h2>Kako se igra</h2>
+<h3>Cilj</h3><p>Prelazi ogradu na satu (između 12 i 1) i skupljaj SAN. Nagrade rastu: 1, 2, 4, 7, 11, 16, 22, 30. SAN je siguran tek kad se povučeš. Prvi koji stigne do BUĐENJA pobjeđuje.</p>
+<h3>Tri stalne akcije</h3><ul><li><b>Pomjeranje</b>: polje 1 = 0 karata, 2 = 1 karta, 3 = 2 karte.</li><li><b>Izvlačenje</b>: polje 1 = vuci 1, baci 1; 2 = vuci 1; 3 = vuci 2, baci 1.</li><li><b>Sati</b>: polje 1 = +1, 2 = +3, 3 = +7.</li></ul>
+<h3>Noćna mora</h3><p>Probudi se kad izvučeš njenu kartu. Kreće se 2–3 polja po krugu. Ako te zgrabi, gubiš nebankirani SAN i napredak. Treće hvatanje te eliminiše.</p>
+<h3>Sati</h3><p>4 sata = 1 polje, 8 sati = 3 polja, 24 sata = pomjeri SAN ili uspori BUĐENJE, ili kupi specijalnu kartu (max 2).</p>
+</div></div>
+<div id="dlg" class="modal hidden"><div class="card mc"><h2 id="dlgT"></h2><div id="dlgB"></div><div class="mf" id="dlgF"></div></div></div>
+<div id="end" class="modal hidden"><div class="card mc win"><div class="crown">👑</div><h2 id="endT"></h2><div id="endL"></div><div class="mf"><button class="btn primary" onclick="location.href='/'">Nova partija</button></div></div></div>
+<div class="toasts" id="toasts"></div>
+</main>
+<script src="/socket.io/socket.io.js"></script><script src="/game.js"></script>
 </body></html>
