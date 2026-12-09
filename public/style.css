@@ -110,3 +110,5 @@ button.cd:disabled{opacity:.3}
 .toast.bad{border-color:var(--red);background:rgba(60,14,34,.96)}.toast.good{border-color:var(--teal)}
 .shake{animation:shake .5s}@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.track .sun{z-index:2;font-size:.8rem;border-color:var(--gold)}
+@media(max-width:520px){.gh{gap:6px;padding:10px}.gh .brand{display:none}.gh>.pill:nth-child(2){margin-left:auto}.pill{padding:6px 8px;font-size:.64rem}}

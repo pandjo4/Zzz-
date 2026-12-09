@@ -1,139 +1,118 @@
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const crypto = require('crypto');
-const path = require('path');
+const express=require('express'),http=require('http'),{Server}=require('socket.io'),crypto=require('crypto'),path=require('path');
+const app=express(),server=http.createServer(app),io=new Server(server);
+app.use(express.static(path.join(__dirname,'public')));
+app.get('/health',(_,res)=>res.json({ok:true}));
 
-const app = express();
-const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
-app.use(express.static(path.join(__dirname, 'public')));
-app.get('/health', (_, res) => res.json({ ok: true, game: 'DREAMBOUND' }));
+/* ===== BALANS: sve na jednom mjestu ===== */
+const CFG={tiles:12,rounds:12,planSec:40,maxPlayers:5,nm2Round:6,fastRound:9,regrow:3,cap:5};
+const ACTS=['run','dream','lock','haunt','hide'];
+const COLORS=['#ffc857','#5ad1c2','#ff8fb1','#8fb7ff','#b5e86b'];
+const BOTS=['Mjesečar','Lunja','Hrkalo','Pidžama'];
+const rooms=new Map();
+const rnd=n=>Math.floor(Math.random()*n),mod=n=>(n%CFG.tiles+CFG.tiles)%CFG.tiles;
+const log=(r,s)=>{r.log.push(s);r.log=r.log.slice(-30);r.events.push(s);};
 
-const rooms = new Map();
-const MOVE_DECK = [
-  ...[1,2,3].flatMap(value => Array.from({length:15}, (_,i)=>({id:`m${value}-${i}`,type:'move',value,title:`Pomjeranje ${value}`}))),
-  ...Array.from({length:3},(_,i)=>({id:`moon-${i}`,type:'move',value:4,title:'Mjesečev skok',special:true})),
-  ...Array.from({length:2},(_,i)=>({id:`star-${i}`,type:'move',value:5,title:'Zvjezdani nalet',special:true}))
-];
-const NIGHTMARE_DECK = Array.from({ length: 25 }, (_, i) => ({ id: `n${i}`, type: 'nightmare', title: 'Noćna mora' }));
-const SPECIALS = [
-  { id:'s1', name:'Dvostruki san', text:'Svaki prelazak ograde pomjera tvoj SAN napred 2 mjesta umjesto 1.', effect:'doubleProgress' },
-  { id:'s2', name:'Usporeno buđenje', text:'Cijena pomjeranja SAN/BUĐENJE tokena pada sa 24 na 20 sati.', effect:'cheapTrack' },
-  { id:'s3', name:'Ponoćni reset', text:'Svi igrači gube sve satove.', effect:'resetClocks' },
-  { id:'s4', name:'Vječni sat', text:'Tvoj maksimum satova postaje 48.', effect:'clock48' },
-  { id:'s5', name:'Prošireni džepovi', text:'Tvoj limit karata u ruci postaje 7.', effect:'hand7' },
-  { id:'s6', name:'Zovi sjenku', text:'Jednom po partiji možeš platiti 10 sati ili 2 SAN i prizvati noćnu moru.', effect:'summon' },
-  { id:'s7', name:'Laki korak', text:'Svako drugo odigrano pomjeranje dobija +1 korak.', effect:'everySecond' },
-  { id:'s8', name:'Zaštita od straha', text:'Kada izvučeš Noćnu moru, možeš je odbaciti bez prizivanja.', effect:'ignoreNightmare' },
-  { id:'s9', name:'Satni prihod', text:'Na početku svakog kruga dobijaš +1 sat.', effect:'hourIncome' },
-  { id:'s10', name:'Mjesta moći', text:'Stajanje na 3 ili 9 daje +2 SAN; na 2, 4, 8 ili 10 daje +1 SAN.', effect:'dreamPlaces' }
-];
-
-function shuffle(a) { const b = [...a]; for (let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]];} return b; }
-function makePlayer(id, name) {
-  const deck = shuffle([...MOVE_DECK.map(c=>({...c})), ...NIGHTMARE_DECK.map(c=>({...c}))]);
-  const p = { id, name: String(name || 'Igrač').slice(0,18), position: 1, progress: 0, crossings: 0, runSan: 0, banked: 0, clocks: 0, hand: [], discard: [], deck, specials: [], hits: 0, eliminated: false, retired: false, movesPlayed: 0, submitted: false, plan: null, color: ['#9b8cff','#f3b75d','#62c9bd','#e77caa','#8db6ff'][Math.floor(Math.random()*5)] };
-  return p;
+function mkPlayer(id,name,bot,r){
+ const used=r.players.map(p=>p.color);
+ return{id,sid:null,connected:true,bot,name:String(name||'Sanjar').slice(0,16),color:COLORS.find(c=>!used.includes(c)),
+  pos:0,carry:0,bank:0,catches:0,row:['run','dream','lock','haunt','hide'],pick:null,safe:false};
 }
-function reshuffleIfNeeded(p) { if (!p.deck.length && p.discard.length) { p.deck = shuffle(p.discard); p.discard = []; } }
-function draw(p, count, room) {
-  let drawn = [];
-  for (let i=0;i<count;i++) {
-    reshuffleIfNeeded(p); if (!p.deck.length) break;
-    const c = p.deck.pop();
-    if (c.type === 'nightmare') {
-      if (p.specials.some(s=>s.effect==='ignoreNightmare' && s.armed)) { p.discard.push(c); const shield=p.specials.find(s=>s.effect==='ignoreNightmare' && s.armed); if(shield)shield.armed=false; if(room)room.log.push(`${p.name} je iskoristio Zaštitu od straha i odbacio Noćnu moru.`); }
-      else if (room && !room.nightmare) { p.discard.push(c); room.nightmare={position:1,type:['X','Y','Z','W'][Math.floor(Math.random()*4)],protectedPlayer:null}; room.log.push(`${p.name} je probudio Noćnu moru ${room.nightmare.type}.`); }
-      else { p.discard.push(c); p.clocks=Math.min(clockMax(p),p.clocks+1); i--; }
-    } else { p.hand.push(c); drawn.push(c); }
-  }
-  return drawn;
+function newRoom(pid,sid,name,bots){
+ const code=crypto.randomBytes(3).toString('hex').toUpperCase();
+ const r={code,host:pid,players:[],phase:'lobby',round:1,tiles:Array.from({length:CFG.tiles},()=>1+rnd(2)),nms:[],log:[],events:[],reveal:[],deadline:0,timer:null,touched:Date.now()};
+ const h=mkPlayer(pid,name,false,r);h.sid=sid;r.players.push(h);
+ for(let i=0;i<Math.min(3,bots|0);i++)r.players.push(mkPlayer('bot'+code+i,BOTS[i],true,r));
+ rooms.set(code,r);return r;
 }
-function clockMax(p){ return p.specials.some(s=>s.effect==='clock48')?48:24; }
-function handMax(p){ return p.specials.some(s=>s.effect==='hand7')?7:5; }
-function active(p){return !p.retired&&!p.eliminated;}
-function publicRoom(r, viewerId) {
-  return { code:r.code, host:r.host, phase:r.phase, round:r.round, players:r.players.map(p=>({id:p.id,name:p.name,position:p.position,progress:p.progress,crossings:p.crossings,runSan:p.runSan,banked:p.banked,clocks:p.clocks,hand:p.id===viewerId?p.hand.map(c=>({id:c.id,type:c.type,value:c.value,title:c.title,special:!!c.special})):[],handCount:p.hand.length,deckCount:p.deck.length,discardCount:p.discard.length,specials:p.specials.map(s=>({id:s.id,name:s.name,text:s.text,effect:s.effect,armed:!!s.armed})),hits:p.hits,eliminated:p.eliminated,retired:p.retired,submitted:p.submitted,color:p.color})), nightmare:r.nightmare, awakening:r.awakening, log:r.log.slice(-12), winner:r.winner, actionStage:r.actionStage, plansSubmitted:r.players.filter(p=>active(p)&&p.submitted).length, activeCount:r.players.filter(active).length, pending:r.pending }; }
-function emitRoom(r){for(const p of r.players){io.to(p.id).emit('state',publicRoom(r,p.id));}}
-function log(r,s){r.log.push(s);r.log=r.log.slice(-40);}
-function newRoom(hostId,name,solo=false){const code=crypto.randomBytes(3).toString('hex').toUpperCase();const r={code,host:hostId,players:[],phase:'lobby',round:1,nightmare:null,awakening:40,log:[],winner:null,actionStage:0,pending:null,solo};const first=makePlayer(hostId,name);r.players.push(first);rooms.set(code,r);draw(first,5,r);return r;}
-function getPlayer(r,id){return r.players.find(p=>p.id===id);}
-function rewardForCrossing(p,r){
-  const ladder=[1,2,4,7,11,16,22,30];
-  const n=Math.min(30, ladder[Math.min(p.crossings,ladder.length-1)] || 30);
-  p.crossings++;
-  p.progress=Math.min(40,p.progress+(p.specials.some(s=>s.effect==='doubleProgress')?2:1));
-  p.runSan+=n;
-  if(p.progress>=r.awakening){r.winner=p.id;r.phase='finished';log(r,`${p.name} je stigao do BUĐENJA i pobijedio!`);}
+function catchP(r,p,why){p.carry&&log(r,`${p.name} je izgubio ${p.carry} zrnaca (${why}).`);if(!p.carry)log(r,`${p.name} je uhvaćen (${why}).`);p.carry=0;p.catches++;p.caught=true;}
+function moveNm(r,nm,steps){
+ for(let i=0;i<steps;i++){nm.pos=mod(nm.pos+1);
+  for(const p of r.players)if(!p.safe&&!p.caught&&p.pos===nm.pos)catchP(r,p,'Košmar te stigao');}
 }
-function movePlayer(p,steps,r){
-  for(let i=0;i<steps;i++){
-    p.position=p.position%12+1;
-    if(p.position===1) rewardForCrossing(p,r);
-    if(p.specials.some(s=>s.effect==='dreamPlaces')) { if([3,9].includes(p.position))p.runSan+=2; else if([2,4,8,10].includes(p.position))p.runSan+=1; }
-    if(r.phase==='finished') return;
-  }
+function leader(r,except){return r.players.filter(p=>p!==except).sort((a,b)=>b.carry-a.carry||b.bank-a.bank)[0];}
+function resolve(r){
+ clearTimeout(r.timer);r.events=[];
+ const P=r.players;
+ P.forEach(p=>{if(!p.pick)p.pick=p.row[rnd(5)];p.caught=false;p.safe=p.pick==='hide';});
+ const plays=P.map(p=>({p,a:p.pick,s:p.row.indexOf(p.pick)+1}));
+ r.reveal=plays.map(x=>({id:x.p.id,a:x.a,s:x.s}));
+ plays.sort((a,b)=>b.s-a.s||P.indexOf(a.p)-P.indexOf(b.p));
+ for(const{p,a,s}of plays){
+  if(a==='run'){p.pos=mod(p.pos+s);
+   const hit=r.nms.find(n=>n.pos===p.pos);
+   if(hit&&!p.safe)catchP(r,p,'utrčao u Košmara');
+   else if(r.tiles[p.pos]){p.carry+=r.tiles[p.pos];log(r,`${p.name} trči ${s} i uzima ${r.tiles[p.pos]}.`);r.tiles[p.pos]=0;}
+   else log(r,`${p.name} trči ${s}, ali je polje prazno.`);}
+  else if(a==='dream'){p.carry+=s;log(r,`${p.name} sanja: +${s} u torbu.`);}
+  else if(a==='lock'){const n=Math.min(p.carry,2*s);p.carry-=n;p.bank+=n;log(r,`${p.name} zaključava ${n} u sef.`);}
+  else if(a==='hide'){p.carry+=1;log(r,`${p.name} se skriva pod pokrivač.`);}
+  else if(a==='haunt'&&r.nms.length){
+   const t=leader(r,p);if(!t)continue;
+   const nm=r.nms.slice().sort((x,y)=>mod(t.pos-x.pos)-mod(t.pos-y.pos))[0];
+   log(r,`${p.name} bode Košmara ${s} polja prema ${t.name}!`);moveNm(r,nm,s);}
+ }
+ for(const{p,a}of plays){p.row=[a,...p.row.filter(x=>x!==a)];} // Ark Nova: odigrana karta ide na 1, ostale jačaju
+ const speed=r.round>=CFG.fastRound?3:2;
+ r.nms.forEach(nm=>{log(r,`Košmar jurne ${speed} polja.`);moveNm(r,nm,speed);});
+ for(const p of P){if(p.caught){p.pos=mod(r.nms[0]?r.nms[0].pos+6:p.pos+6);}p.pick=null;p.safe=false;}
+ for(let i=0;i<CFG.regrow;i++){const t=rnd(CFG.tiles);r.tiles[t]=Math.min(CFG.cap,r.tiles[t]+1);}
+ if(r.round===CFG.nm2Round-1){const t=leader(r)||P[0];r.nms.push({pos:mod(t.pos-6)});log(r,'Drugi Košmar se probudio!');}
+ if(r.round>=CFG.rounds){r.phase='over';r.deadline=0;log(r,'Zora! Sve u torbi se rasplinulo.');P.forEach(p=>p.carry=0);}
+ else{r.round++;startPlan(r,false);}
+ emit(r);
 }
-function applySpecial(p,card,r){
-  if(card.effect==='resetClocks'){r.players.forEach(x=>x.clocks=0);}
-  else if(card.effect==='summon'){ /* activated by player when ready */ }
+function botPick(r,p){
+ const d=r.nms.length?Math.min(...r.nms.map(n=>mod(p.pos-n.pos))):9,w=[];
+ const add=(a,n)=>{for(let i=0;i<n;i++)w.push(a);};
+ if(d<=3)add(p.carry>=3?'hide':'run',6);
+ if(p.carry>=6)add('lock',8);else if(p.carry>0)add('lock',2);
+ add('run',4);add('dream',2);add('haunt',r.nms.length?2:0);
+ if(r.round>=CFG.rounds-1&&p.carry>0)add('lock',20);
+ return w[rnd(w.length)];
 }
-function resolveAction(r,p,slot,action,moveIds,discardId,overflowId){
-  if(!active(p))return;
-  if(action==='Pomjeranje'){
-    const count=slot-1; const chosen=(moveIds||[]).map(id=>p.hand.find(c=>c.id===id)).filter(Boolean).slice(0,count);
-    if(chosen.length!==count){log(r,`${p.name}: nedostaju karte Pomjeranja za akciju.`);return;}
-    chosen.forEach(c=>{p.hand=p.hand.filter(x=>x.id!==c.id);p.discard.push(c);p.movesPlayed++;let steps=c.value||1;if(p.specials.some(s=>s.effect==='everySecond')&&p.movesPlayed%2===0)steps++;movePlayer(p,steps,r);});
-    log(r,`${p.name} je odigrao ${count} ${count===1?'kartu':'karata'} Pomjeranja.`);
-  } else if(action==='Izvlačenje'){
-    const drawCount=slot===3?2:1; const mustDiscard=slot===1||slot===3?1:0;
-    if(mustDiscard && p.hand.length && discardId){const c=p.hand.find(x=>x.id===discardId);if(c){p.hand=p.hand.filter(x=>x.id!==c.id);p.discard.push(c);}}
-    draw(p,drawCount,r);
-    if(p.hand.length>handMax(p)&&overflowId){const chosen=p.hand.find(c=>c.id===overflowId);if(chosen){p.hand=p.hand.filter(c=>c.id!==overflowId);p.discard.push(chosen);}}while(p.hand.length>handMax(p)){const c=p.hand.shift();p.discard.push(c);}
-    log(r,`${p.name} je koristio Izvlačenje na polju ${slot}.`);
-  } else if(action==='Sati'){
-    const amount=[0,1,3,7][slot];p.clocks=Math.min(clockMax(p),p.clocks+amount);log(r,`${p.name} je dobio ${amount} satova.`);
-  }
+function startPlan(r,first){
+ r.phase='plan';r.deadline=Date.now()+CFG.planSec*1000;
+ r.players.forEach(p=>{p.pick=p.bot?botPick(r,p):null;});
+ clearTimeout(r.timer);r.timer=setTimeout(()=>{if(r.phase==='plan')resolve(r);},CFG.planSec*1000+300);
 }
-function nightmareTurn(r){
-  if(!r.nightmare)return;
-  const nm=r.nightmare;const roll=(nm.type==='Y')?(Math.random()<.5?3:4):(Math.random()<.5?2:3);let prev=nm.position;
-  for(let i=1;i<=roll;i++){
-    nm.position=nm.position%12+1;
-    for(const p of r.players){if(!active(p))continue;if(p.position===nm.position){
-      if(nm.type==='X'&&!nm.protectedPlayer){const lowest=Math.min(...r.players.filter(active).map(x=>x.runSan));if(p.runSan===lowest){nm.protectedPlayer=p.id;log(r,`Noćna mora X je poštedjela ${p.name}, igrača s najmanje nebankiranog SAN-a.`);continue;}}
-      p.runSan=0;p.progress=0;p.crossings=0;p.hits++;log(r,`Noćna mora je uhvatila ${p.name}! Gubi nebankirani SAN i vraća SAN marker na početak (${p.hits}/3).`);
-      if(p.hits>=3){p.eliminated=true;log(r,`${p.name} je trajno eliminisan.`);}
-    }}
-  }
-  if(nm.type==='Z'&&roll===3){r.players.filter(active).forEach(p=>{p.runSan=Math.max(0,p.runSan-1);});log(r,'Noćna mora Z: svi aktivni igrači gube 1 SAN.');}
-  log(r,`Noćna mora ${nm.type} pomjerila se ${roll} polja.`);
-  if(!r.players.some(active)){r.phase='finished';const ranked=[...r.players].sort((a,b)=>b.banked-a.banked);r.winner=ranked[0]&&ranked[0].banked>0?ranked[0].id:null;log(r,r.winner?`Svi aktivni igrači su eliminisani ili su se povukli. Pobjednik po bankiranom SAN-u je ${ranked[0].name}.`:'Svi igrači su eliminisani ili su se povukli bez bankiranog SAN-a.');}
+function maybeResolve(r){if(r.phase==='plan'&&r.players.every(p=>p.pick))resolve(r);}
+function view(r,vid){
+ return{code:r.code,host:r.host,phase:r.phase,round:r.round,rounds:CFG.rounds,tiles:r.tiles,nms:r.nms,log:r.log.slice(-14),events:r.events,reveal:r.reveal,deadline:r.deadline,now:Date.now(),
+  players:r.players.map(p=>({id:p.id,name:p.name,bot:p.bot,connected:p.connected,color:p.color,pos:p.pos,carry:p.carry,bank:p.bank,catches:p.catches,row:p.row,done:!!p.pick,pick:p.id===vid?p.pick:null}))};
 }
-function resolveRound(r){
-  r.phase='resolving';
-  for(let slot=1;slot<=3;slot++){
-    for(const p of r.players){if(!active(p)||!p.plan)continue;const action=p.plan.order[slot-1];resolveAction(r,p,slot,action,p.plan.moves[action]||[],p.plan.discards[action],p.plan.discards.overflow);if(r.phase==='finished')return;}
-  }
-  nightmareTurn(r);
-  r.players.forEach(p=>{p.submitted=false;p.plan=null;if(active(p)&&p.specials.some(s=>s.effect==='hourIncome'))p.clocks=Math.min(clockMax(p),p.clocks+1);});
-  if(r.phase!=='finished'){r.round++;r.phase='planning';log(r,`Počinje krug ${r.round}.`);}
+function emit(r){r.touched=Date.now();for(const p of r.players)if(p.sid&&!p.bot)io.to(p.sid).emit('state',view(r,p.id));}
+function find(pid){for(const r of rooms.values()){const p=r.players.find(x=>x.id===pid);if(p)return{r,p};}return{};}
+function leave(pid){
+ const{r,p}=find(pid);if(!r)return;
+ if(r.phase==='lobby'){r.players=r.players.filter(x=>x!==p);if(r.host===pid){const n=r.players.find(x=>!x.bot);if(n)r.host=n.id;}}
+ else{p.bot=true;p.connected=false;p.sid=null;}
+ if(!r.players.some(x=>!x.bot)){clearTimeout(r.timer);rooms.delete(r.code);return;}
+ emit(r);if(r.phase==='plan')maybeResolve(r);
 }
-function maybeResolve(r){if(r.phase==='planning'&&r.players.filter(active).every(p=>p.submitted)){resolveRound(r);}}
-
-io.on('connection',socket=>{
-  socket.on('createRoom',({name,solo},cb={})=>{const r=newRoom(socket.id,name,!!solo);socket.join(r.code);if(solo){r.phase='planning';log(r,'Solo partija je počela.');}cb({ok:true,code:r.code});emitRoom(r);});
-  socket.on('joinRoom',({code,name},cb={})=>{const r=rooms.get(String(code||'').toUpperCase());if(!r)return cb({ok:false,error:'Soba ne postoji.'});if(r.phase!=='lobby')return cb({ok:false,error:'Partija je već počela.'});if(r.players.length>=5)return cb({ok:false,error:'Soba je puna (maksimalno 5 igrača).'});const p=makePlayer(socket.id,name);r.players.push(p);draw(p,5,r);socket.join(r.code);log(r,`${p.name} se pridružio sobi.`);cb({ok:true,code:r.code});emitRoom(r);});
-  socket.on('startGame',({code},cb={})=>{const r=rooms.get(code);if(!r)return cb({ok:false,error:'Soba ne postoji.'});if(r.host!==socket.id)return cb({ok:false,error:'Samo domaćin može pokrenuti igru.'});if(r.players.length<1)return cb({ok:false,error:'Nema igrača.'});r.phase='planning';log(r,'Partija je počela. Svaki igrač ima tri stalne akcije.');cb({ok:true});emitRoom(r);});
-  socket.on('submitPlan',({code,order,moves,discards},cb={})=>{const r=rooms.get(code);if(!r||r.phase!=='planning')return cb({ok:false,error:'Trenutno nije faza planiranja.'});const p=getPlayer(r,socket.id);if(!p||!active(p))return cb({ok:false,error:'Nisi aktivan igrač.'});if(p.submitted)return cb({ok:false,error:'Već si potvrdio ovaj krug.'});if(!Array.isArray(order)||order.length!==3||new Set(order).size!==3||['Pomjeranje','Izvlačenje','Sati'].some(a=>!order.includes(a)))return cb({ok:false,error:'Moraš rasporediti sve tri akcije jednom.'});
-    const m=moves||{};for(let slot=1;slot<=3;slot++){const a=order[slot-1],needed=a==='Pomjeranje'?slot-1:0;const ids=(m[a]||[]);if(ids.length!==needed)return cb({ok:false,error:`Akcija Pomjeranje na polju ${slot} zahtijeva ${needed} kartu(a).`});if(ids.some(id=>!p.hand.some(c=>c.id===id&&c.type==='move')))return cb({ok:false,error:'Odabrana karta Pomjeranja nije u tvojoj ruci.'});}
-    p.plan={order,moves:m,discards:discards||{}};p.submitted=true;log(r,`${p.name} je zaključao raspored akcija.`);cb({ok:true});maybeResolve(r);emitRoom(r);});
-  socket.on('retire',({code},cb={})=>{const r=rooms.get(code);const p=r&&getPlayer(r,socket.id);if(!p||!active(p))return cb({ok:false,error:'Ne možeš se povući.'});p.banked+=p.runSan;p.runSan=0;p.retired=true;log(r,`${p.name} se povukao i bankirao SAN.`);if(!r.players.some(active)){r.phase='finished';const sorted=[...r.players].sort((a,b)=>b.banked-a.banked);r.winner=sorted[0]?.id||null;log(r,`Partija je završena. Najviše bankiranog SAN ima ${sorted[0]?.name||'niko'}.`);}else maybeResolve(r);cb({ok:true});emitRoom(r);});
-  socket.on('buySpecial',({code,replaceId},cb={})=>{const r=rooms.get(code);const p=r&&getPlayer(r,socket.id);if(!p||!active(p))return cb({ok:false,error:'Nisi aktivan igrač.'});if(p.clocks<24)return cb({ok:false,error:'Potrebno je 24 sata.'});if(p.specials.length>=2){if(!replaceId||!p.specials.some(s=>s.id===replaceId))return cb({ok:false,error:'Odaberi koju od dvije specijalne karte vraćaš u špil.'});p.specials=p.specials.filter(s=>s.id!==replaceId);}p.clocks-=24;const owned=new Set(p.specials.map(s=>s.id));const available=SPECIALS.filter(s=>!owned.has(s.id));const s=available[Math.floor(Math.random()*available.length)];if(!s)return cb({ok:false,error:'Nema dostupnih specijalnih karata.'});p.specials.push({...s});applySpecial(p,s,r);log(r,`${p.name} je dobio specijalnu kartu: ${s.name}.`);cb({ok:true,card:s});emitRoom(r);});
-  socket.on('useSpecial',({code,id,choice},cb={})=>{const r=rooms.get(code);const p=r&&getPlayer(r,socket.id);if(!p||!active(p))return cb({ok:false,error:'Nisi aktivan igrač.'});const card=p.specials.find(s=>s.id===id);if(!card)return cb({ok:false,error:'Specijalna karta nije pronađena.'});if(card.effect==='summon'){if(r.nightmare)return cb({ok:false,error:'Noćna mora je već u igri.'});if(choice==='clocks'){if(p.clocks<10)return cb({ok:false,error:'Potrebno je 10 sati.'});p.clocks-=10;}else if(choice==='san'){if(p.runSan<2)return cb({ok:false,error:'Potrebna su 2 nebankirana SAN-a.'});p.runSan-=2;}else return cb({ok:false,error:'Odaberi način plaćanja.'});r.nightmare={position:1,type:'W',protectedPlayer:null};p.specials=p.specials.filter(s=>s.id!==id);log(r,`${p.name} je pozvao Noćnu moru koristeći ${card.name}.`);}else if(card.effect==='ignoreNightmare'){card.armed=!card.armed;log(r,`${p.name} je ${card.armed?'aktivirao':'isključio'} Zaštitu od straha.`);}else return cb({ok:false,error:'Ova specijalna karta ima pasivni efekat ili se aktivira pri izvlačenju.'});cb({ok:true});emitRoom(r);});
-  socket.on('payMove',({code,kind},cb={})=>{const r=rooms.get(code);const p=r&&getPlayer(r,socket.id);if(!p||!active(p))return cb({ok:false,error:'Nisi aktivan igrač.'});if(r.phase!=='planning'||p.submitted)return cb({ok:false,error:'Ovu akciju možeš koristiti prije potvrde poteza.'});if(kind==='one'||kind==='three'){const cost=kind==='one'?4:8,steps=kind==='one'?1:3;if(p.clocks<cost)return cb({ok:false,error:`Potrebno je ${cost} sati.`});p.clocks-=cost;movePlayer(p,steps,r);log(r,`${p.name} je platio ${cost} sati za pomjeranje.`);}else if(kind==='track'){const cost=p.specials.some(s=>s.effect==='cheapTrack')?20:24;if(p.clocks<cost)return cb({ok:false,error:`Potrebno je ${cost} sati.`});p.clocks-=cost;p.progress=Math.min(40,p.progress+1);if(p.progress>=r.awakening){r.phase='finished';r.winner=p.id;log(r,`${p.name} je stigao do BUĐENJA.`);}}else if(kind==='awakening'){const cost=p.specials.some(s=>s.effect==='cheapTrack')?20:24;if(p.clocks<cost)return cb({ok:false,error:`Potrebno je ${cost} sati.`});if(r.awakening<=1)return cb({ok:false,error:'BUĐENJE je već na minimumu.'});p.clocks-=cost;r.awakening--;if(r.players.some(x=>x.progress>=r.awakening)){r.phase='finished';r.winner=r.players.find(x=>x.progress>=r.awakening).id;}}cb({ok:true});emitRoom(r);});
-  socket.on('disconnect',()=>{for(const r of rooms.values()){const p=getPlayer(r,socket.id);if(p){p.connected=false;if(r.phase==='lobby')r.players=r.players.filter(x=>x!==p);if(active(p)&&r.phase==='planning'){p.banked+=p.runSan;p.runSan=0;p.retired=true;log(r,`${p.name} je izgubio vezu i automatski se povukao; trenutni SAN je bankiran.`);}else log(r,`${p.name} je izgubio vezu.`);if(r.host===socket.id&&r.phase==='lobby'){const next=r.players.find(x=>x.id!==socket.id);if(next)r.host=next.id;}if(r.phase==='planning')maybeResolve(r);emitRoom(r);if(r.players.every(x=>x.connected===false)||!r.players.length)rooms.delete(r.code);}}});
+io.on('connection',s=>{
+ const pid=String(s.handshake.auth&&s.handshake.auth.token||s.id).slice(0,64);
+ const back=find(pid);
+ if(back.r&&!back.p.bot){back.p.sid=s.id;back.p.connected=true;s.join(back.r.code);emit(back.r);}
+ else if(back.r&&back.p.bot&&back.p.id===pid){back.p.bot=false;back.p.sid=s.id;back.p.connected=true;emit(back.r);}
+ s.on('create',({name,bots},cb)=>{leave(pid);const r=newRoom(pid,s.id,name,bots);s.join(r.code);if(bots){r.nms=[{pos:6}];startPlan(r,true);}cb&&cb({ok:true});emit(r);});
+ s.on('join',({code,name},cb)=>{const r=rooms.get(String(code||'').toUpperCase());
+  if(!r)return cb({ok:false,error:'Soba ne postoji. Provjeri kod.'});
+  if(r.players.find(p=>p.id===pid)){return cb({ok:true});}
+  if(r.phase!=='lobby')return cb({ok:false,error:'Partija je već počela.'});
+  if(r.players.length>=CFG.maxPlayers)return cb({ok:false,error:'Soba je puna.'});
+  leave(pid);const p=mkPlayer(pid,name,false,r);p.sid=s.id;r.players.push(p);s.join(r.code);cb({ok:true});emit(r);});
+ s.on('start',(_,cb)=>{const{r}=find(pid);if(!r||r.host!==pid||r.phase!=='lobby')return cb&&cb({ok:false});
+  while(r.players.length<2){r.players.push(mkPlayer('bot'+r.code+r.players.length,BOTS[r.players.length-1],true,r));}
+  r.nms=[{pos:6}];log(r,'Noć počinje. Košmar je na polju 6.');startPlan(r,true);emit(r);cb&&cb({ok:true});});
+ s.on('pick',({a},cb)=>{const{r,p}=find(pid);if(!r||r.phase!=='plan'||p.pick||!ACTS.includes(a))return cb&&cb({ok:false});
+  p.pick=a;emit(r);maybeResolve(r);cb&&cb({ok:true});});
+ s.on('leave',(_,cb)=>{leave(pid);cb&&cb({ok:true});});
+ s.on('again',(_,cb)=>{const{r}=find(pid);if(!r||r.host!==pid||r.phase!=='over')return;
+  r.phase='lobby';r.round=1;r.nms=[];r.log=[];r.tiles=r.tiles.map(()=>1+rnd(2));
+  r.players=r.players.filter(p=>p.connected);
+  r.players.forEach(p=>Object.assign(p,{pos:0,carry:0,bank:0,catches:0,row:['run','dream','lock','haunt','hide'],pick:null}));emit(r);cb&&cb({ok:true});});
+ s.on('disconnect',()=>{const{r,p}=find(pid);if(!r||p.sid!==s.id)return;p.connected=false;emit(r);
+  setTimeout(()=>{if(!p.connected)leave(pid);},60000);});
 });
-
-const PORT=process.env.PORT||3000;server.listen(PORT,'0.0.0.0',()=>console.log(`DREAMBOUND running on ${PORT}`));
+setInterval(()=>{for(const[c,r]of rooms)if(Date.now()-r.touched>3600e3){clearTimeout(r.timer);rooms.delete(c);}},600e3);
+const PORT=process.env.PORT||3000;server.listen(PORT,'0.0.0.0',()=>console.log('DO ZORE na portu '+PORT));
